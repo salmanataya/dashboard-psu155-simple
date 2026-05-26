@@ -1,0 +1,1 @@
+worker: python data_update.py
