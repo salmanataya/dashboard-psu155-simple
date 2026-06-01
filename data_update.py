@@ -43,12 +43,15 @@ ticker_master = pd.read_sql(
 
 for _, row in ticker_master.iterrows():
 
-    ticker_id = row['ticker_id']
-    ticker = row['Ticker']
+    ticker_id = row["ticker_id"]
+    ticker = row["Ticker"]
 
     try:
 
-        # latest date di database
+        # ==================================
+        # GET LATEST DATE
+        # ==================================
+
         latest_query = text("""
             SELECT MAX(date) AS latest_date
             FROM stock_prices
@@ -61,16 +64,26 @@ for _, row in ticker_master.iterrows():
                 {"ticker_id": int(ticker_id)}
             ).scalar()
 
-        # kalau kosong
+        # ==================================
+        # START DATE
+        # ==================================
+
         if latest_date is None:
             start_date = "2000-01-01"
+
         else:
             start_date = (
                 pd.to_datetime(latest_date)
-                + timedelta(days=1)
-            ).strftime('%Y-%m-%d')
+                - timedelta(days=7)
+            ).strftime("%Y-%m-%d")
 
-        # fetch data baru
+        print(f"\n{ticker}")
+        print(f"Download start date: {start_date}")
+
+        # ==================================
+        # DOWNLOAD
+        # ==================================
+
         temp = yf.download(
             ticker,
             start=start_date,
@@ -82,28 +95,72 @@ for _, row in ticker_master.iterrows():
             print(f"No new data: {ticker}")
             continue
 
+        # ==================================
+        # FIX YFINANCE MULTIINDEX
+        # ==================================
+
+        if isinstance(temp.columns, pd.MultiIndex):
+            temp.columns = temp.columns.get_level_values(0)
+
         temp = temp.reset_index()
+
+        print("Columns:")
+        print(temp.columns.tolist())
+
+        # ==================================
+        # DELETE EXISTING LAST 7 DAYS
+        # ==================================
+
+        delete_prices = text("""
+            DELETE FROM stock_prices
+            WHERE ticker_id = :ticker_id
+            AND date >= :start_date
+        """)
+
+        delete_volume = text("""
+            DELETE FROM stock_volume
+            WHERE ticker_id = :ticker_id
+            AND date >= :start_date
+        """)
+
+        with engine.begin() as conn:
+
+            conn.execute(
+                delete_prices,
+                {
+                    "ticker_id": int(ticker_id),
+                    "start_date": start_date
+                }
+            )
+
+            conn.execute(
+                delete_volume,
+                {
+                    "ticker_id": int(ticker_id),
+                    "start_date": start_date
+                }
+            )
 
         # ==================================
         # STOCK PRICES
         # ==================================
 
-        prices = temp[['Date', 'Close']].copy()
+        prices = temp[["Date", "Close"]].copy()
 
-        prices.columns = ['date', 'close']
+        prices.columns = ["date", "close"]
 
-        prices['ticker_id'] = ticker_id
+        prices["ticker_id"] = ticker_id
 
         prices = prices[
-            ['ticker_id', 'date', 'close']
+            ["ticker_id", "date", "close"]
         ]
 
-        prices['close'] = prices['close'].astype('float32')
+        prices["close"] = prices["close"].astype("float32")
 
         prices.to_sql(
-            'stock_prices',
+            "stock_prices",
             engine,
-            if_exists='append',
+            if_exists="append",
             index=False
         )
 
@@ -111,29 +168,36 @@ for _, row in ticker_master.iterrows():
         # STOCK VOLUME
         # ==================================
 
-        volume = temp[['Date', 'Volume']].copy()
+        volume = temp[["Date", "Volume"]].copy()
 
-        volume.columns = ['date', 'volume']
+        volume.columns = ["date", "volume"]
 
-        volume['ticker_id'] = ticker_id
+        volume["ticker_id"] = ticker_id
 
         volume = volume[
-            ['ticker_id', 'date', 'volume']
+            ["ticker_id", "date", "volume"]
         ]
 
-        volume['volume'] = volume['volume'].astype('int64')
+        volume["volume"] = volume["volume"].astype("int64")
 
         volume.to_sql(
-            'stock_volume',
+            "stock_volume",
             engine,
-            if_exists='append',
+            if_exists="append",
             index=False
         )
 
-        print(f"Updated: {ticker}")
+        print(
+            f"Updated {ticker}: "
+            f"{len(prices)} price rows, "
+            f"{len(volume)} volume rows"
+        )
 
     except Exception as e:
-        print(f"Error {ticker}: {e}")
+
+        print(f"\nERROR {ticker}")
+        print(type(e).__name__)
+        print(e)
 
 # ==========================================
 # DELETE OLD VOLUME DATA (>30 DAYS)
@@ -144,10 +208,8 @@ delete_query = text("""
     WHERE date < CURRENT_DATE - INTERVAL '30 days'
 """)
 
-with engine.connect() as conn:
+with engine.begin() as conn:
     conn.execute(delete_query)
-    conn.commit()
 
 print("Old volume data deleted.")
-
 print("Daily update completed.")
