@@ -74,7 +74,7 @@ for _, row in ticker_master.iterrows():
         else:
             start_date = (
                 pd.to_datetime(latest_date)
-                - timedelta(days=7)
+                - timedelta(days=3)
             ).strftime("%Y-%m-%d")
 
         print(f"\n{ticker}")
@@ -108,7 +108,7 @@ for _, row in ticker_master.iterrows():
         print(temp.columns.tolist())
 
         # ==================================
-        # DELETE EXISTING LAST 7 DAYS
+        # DELETE EXISTING LAST 3 DAYS
         # ==================================
 
         delete_prices = text("""
