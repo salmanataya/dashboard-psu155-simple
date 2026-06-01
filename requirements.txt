@@ -1,5 +1,5 @@
-pandas
-yfinance
-sqlalchemy
-psycopg2-binary
-python-dotenv
+pandas==2.3.1
+yfinance==1.3.0
+sqlalchemy==2.0.43
+python-dotenv==1.1.1
+psycopg2-binary==2.9.10
